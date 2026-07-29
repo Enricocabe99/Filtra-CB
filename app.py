@@ -4,6 +4,13 @@ import re
 import os
 from collections import defaultdict
 import tempfile
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch, cm
+from io import BytesIO
+import datetime
 
 # Configurazione della pagina
 st.set_page_config(
@@ -47,6 +54,11 @@ st.markdown("""
         border-bottom: 2px solid #667eea;
         padding-bottom: 0.5rem;
         margin: 2rem 0 1rem 0;
+    }
+    .download-buttons {
+        display: flex;
+        gap: 10px;
+        margin-top: 10px;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -197,6 +209,106 @@ def process_file_content(content):
         'output_text': '\n'.join(output_lines)
     }
 
+def generate_pdf_report(data):
+    """Genera un PDF in formato A4 con la tabella delle statistiche (senza colonna N° combinazioni)"""
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4,
+                           rightMargin=1.5*cm, leftMargin=1.5*cm,
+                           topMargin=2*cm, bottomMargin=2*cm)
+    
+    styles = getSampleStyleSheet()
+    title_style = styles['Title']
+    title_style.alignment = 1
+    
+    elements = []
+    elements.append(Paragraph("Report Statistiche Aste", title_style))
+    elements.append(Spacer(1, 0.3*inch))
+    
+    data_style = ParagraphStyle(
+        'DataStyle',
+        parent=styles['Normal'],
+        alignment=2,
+        fontSize=10,
+        textColor=colors.gray
+    )
+    data_str = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
+    elements.append(Paragraph(f"Generato il: {data_str}", data_style))
+    elements.append(Spacer(1, 0.2*inch))
+    
+    if not data:
+        elements.append(Paragraph("Nessun dato disponibile", styles['Normal']))
+    else:
+        # Rimuovi la colonna 'N° combinazioni' dai dati per il PDF
+        export_keys = [k for k in data[0].keys() if k != 'N° combinazioni']
+        table_data = [export_keys]
+        for row in data:
+            table_data.append([str(row.get(key, '')) for key in export_keys])
+        
+        # Imposta larghezze fisse per evitare sovrapposizioni
+        # Larghezza totale disponibile: 21 cm - 3 cm margini = 18 cm
+        # Assegno larghezze proporzionali: Asta (1.8 cm), le altre 5 colonne da 3.2 cm ciascuna
+        col_widths = [1.8*cm, 3.2*cm, 3.2*cm, 3.2*cm, 3.2*cm, 3.2*cm]
+        
+        table = Table(table_data, colWidths=col_widths, repeatRows=1)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#667eea')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 9),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 8),
+            ('TOPPADDING', (0, 1), (-1, -1), 3),
+            ('BOTTOMPADDING', (0, 1), (-1, -1), 3),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e2e8f0')),
+            ('BOX', (0, 0), (-1, -1), 1, colors.HexColor('#667eea')),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8f9fa')]),
+        ]))
+        elements.append(table)
+    
+    elements.append(Spacer(1, 0.3*inch))
+    footer_style = ParagraphStyle(
+        'FooterStyle',
+        parent=styles['Normal'],
+        alignment=1,
+        fontSize=8,
+        textColor=colors.gray
+    )
+    elements.append(Paragraph("Filtra Pilastri - Report generato automaticamente", footer_style))
+    
+    doc.build(elements)
+    buffer.seek(0)
+    return buffer
+
+def generate_excel_report(data):
+    """Genera un file Excel con la tabella delle statistiche (senza colonna N° combinazioni)"""
+    if not data:
+        return BytesIO()
+    
+    # Rimuovi la colonna 'N° combinazioni'
+    export_keys = [k for k in data[0].keys() if k != 'N° combinazioni']
+    export_data = [{k: row[k] for k in export_keys} for row in data]
+    
+    df = pd.DataFrame(export_data)
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine='openpyxl') as writer:
+        df.to_excel(writer, sheet_name='Report Aste', index=False)
+    output.seek(0)
+    return output
+
+def generate_txt_report(data):
+    """Genera un file TXT tabulato con la tabella delle statistiche (senza colonna N° combinazioni)"""
+    if not data:
+        return "Nessun dato disponibile"
+    
+    # Rimuovi la colonna 'N° combinazioni'
+    export_keys = [k for k in data[0].keys() if k != 'N° combinazioni']
+    lines = ["\t".join(export_keys)]
+    for row in data:
+        lines.append("\t".join(str(row.get(k, '')) for k in export_keys))
+    return "\n".join(lines)
+
 # Interfaccia Streamlit
 st.markdown('<div class="main-header"><h1>🏗️ Filtra Pilastri</h1><p>Analisi e filtraggio sezioni a quota zero</p></div>', unsafe_allow_html=True)
 
@@ -219,10 +331,8 @@ with st.sidebar:
 
 # Main content
 if uploaded_file is not None:
-    # Leggi il file
     content = uploaded_file.getvalue().decode('utf-8')
     
-    # Processa il file
     with st.spinner('Elaborazione in corso...'):
         result = process_file_content(content)
     
@@ -268,14 +378,14 @@ if uploaded_file is not None:
     with tab1:
         st.markdown("### 📋 Statistiche per Asta")
         
-        # Crea DataFrame per le statistiche
+        # Preparazione dati per la visualizzazione (con N° combinazioni)
         data = []
         for asta in sorted(result['asta_stats'].keys()):
             stats = result['asta_stats'][asta]
             if stats['line_count'] > 0:
                 data.append({
                     'Asta': asta,
-                    'Linee': stats['line_count'],
+                    'N° combinazioni': stats['line_count'],
                     '|Fx|max (kN)': f"{stats['max_fx']:.2f}",
                     '|Fy|max (kN)': f"{stats['max_fy']:.2f}",
                     '|Fz|max (kN)': f"{stats['max_fz']:.2f}",
@@ -286,6 +396,45 @@ if uploaded_file is not None:
         if data:
             df = pd.DataFrame(data)
             st.dataframe(df, use_container_width=True, hide_index=True)
+            
+            # Pulsanti di download in riga
+            st.markdown("#### 📥 Scarica report")
+            col_btn1, col_btn2, col_btn3, col_btn4 = st.columns([1, 1, 1, 3])
+            
+            with col_btn1:
+                if st.button("📄 PDF", use_container_width=True):
+                    with st.spinner("Generazione PDF in corso..."):
+                        pdf_buffer = generate_pdf_report(data)
+                        st.download_button(
+                            label="📥 Scarica PDF",
+                            data=pdf_buffer,
+                            file_name="report_aste.pdf",
+                            mime="application/pdf",
+                            key="pdf_download"
+                        )
+            
+            with col_btn2:
+                if st.button("📊 Excel", use_container_width=True):
+                    with st.spinner("Generazione Excel in corso..."):
+                        excel_buffer = generate_excel_report(data)
+                        st.download_button(
+                            label="📥 Scarica Excel",
+                            data=excel_buffer,
+                            file_name="report_aste.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            key="excel_download"
+                        )
+            
+            with col_btn3:
+                if st.button("📝 TXT", use_container_width=True):
+                    txt_content = generate_txt_report(data)
+                    st.download_button(
+                        label="📥 Scarica TXT",
+                        data=txt_content,
+                        file_name="report_aste.txt",
+                        mime="text/plain",
+                        key="txt_download"
+                    )
         else:
             st.warning("Nessun dato disponibile")
     
@@ -311,7 +460,6 @@ if uploaded_file is not None:
                     result['output_text'], 
                     height=400)
         
-        # Download del file filtrato
         st.download_button(
             label="📥 Scarica file filtrato",
             data=result['output_text'],
@@ -320,7 +468,6 @@ if uploaded_file is not None:
         )
         
 else:
-    # Messaggio quando non c'è file
     st.markdown("""
     <div style="text-align: center; padding: 4rem 0;">
         <div style="font-size: 4rem; margin-bottom: 1rem;">📂</div>
@@ -328,3 +475,5 @@ else:
         <p style="color: #999;">Utilizza il pannello laterale per selezionare il file di input</p>
     </div>
     """, unsafe_allow_html=True)
+
+# Aggiornamento: aggiunta possibilità di scaricare una tabella riassuntiva in formato pdf, excel, txt
