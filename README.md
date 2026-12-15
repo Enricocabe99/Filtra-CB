@@ -1,13 +1,33 @@
 # Filtra Pilastri
 
-Applicazione per filtrare sezioni strutturali a quota zero.
+Filtra le sollecitazioni dei pilastri esportate da MasterSap alle quote scelte e crea la tabella dei massimi.
 
-## Funzionalità
-- Filtraggio automatico delle sezioni x=0
-- Report dettagliato delle sollecitazioni
-- Analisi delle aste più sollecitate
+## Avvio
+```
+pip install -r requirements.txt
+streamlit run app.py
+```
+1. Carica il file `.rtf` esportato da MasterSap (va bene anche `.txt`). Non risalvarlo con Word.
+2. Scegli le quote, una o più:
+   - **x della tabella**: ascissa locale dell'asta, riparte da 0 su ogni asta
+   - **Quota dal piede del pilastro**: somma le aste consecutive (NF di una = NI della successiva)
+   - **Posizione sull'asta**: inizio, intermedia, fine
+   - **Tutte le sezioni**
+3. Scarica il file filtrato, uguale all'originale ma senza il titolo AMV e con le sole sezioni scelte, e la tabella dei
+   massimi (Fx, Fy, Fz, Mx, My, Mz) in RTF, PDF, Excel o TXT.
 
-## Come usare
-1. Carica un file di testo
-2. L'app elabora automaticamente i dati
-3. Scarica il file filtrato
+Le quote dal piede presuppongono che ogni asta vada dal basso (NI) verso l'alto (NF).
+
+## Da riga di comando
+```
+python filtro.py Carichi.rtf --elenco
+python filtro.py Carichi.rtf --x 0 345
+python filtro.py Carichi.rtf --quota 0
+python filtro.py Carichi.rtf --posizione fine
+```
+
+## File
+- `filtro.py`: lettura, filtro e massimi (senza dipendenze esterne)
+- `report.py`: tabelle RTF, PDF, Excel, TXT
+- `app.py`: interfaccia Streamlit
+- `test_filtro.py`: prove automatiche (`pytest`)
